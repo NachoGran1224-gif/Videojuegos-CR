@@ -1,4 +1,5 @@
 const API_URL = 'http://localhost:8080/api/productos';
+const API_PEDIDOS_URL = 'http://localhost:8080/api/pedidos';
 
 // Cargamos el carrito guardado en el navegador
 let carrito = JSON.parse(localStorage.getItem('carrito_videojuegos')) || [];
@@ -8,20 +9,39 @@ let productosCache = [];
 document.addEventListener('DOMContentLoaded', () => {
     actualizarContador();
     cargarProductos();
+    renderizarCarrito();
+    cargarHistorialPedidos();
 });
 
 // CARRITO (localStorage)
-function agregarAlCarrito(nombre, precio) {
-    carrito.push({ nombre, precio });
+function agregarAlCarrito(id, nombre, precio, stockDisponible) {
+    const existente = carrito.find(item => item.id === id);
+
+    if (existente) {
+        if (existente.cantidad + 1 > stockDisponible) {
+            alert(`No hay más stock disponible para "${nombre}" (Máximo: ${stockDisponible}).`);
+            return;
+        }
+        existente.cantidad += 1;
+    } else {
+        if (stockDisponible <= 0) {
+            alert(`"${nombre}" está agotado.`);
+            return;
+        }
+        carrito.push({ id, nombre, precio: Number(precio), cantidad: 1 });
+    }
+
     localStorage.setItem('carrito_videojuegos', JSON.stringify(carrito));
     actualizarContador();
+    renderizarCarrito();
     alert(`"${nombre}" se ha agregado al carrito exitosamente.`);
 }
 
 function actualizarContador() {
     const contador = document.getElementById('contador-carrito');
     if (contador) {
-        contador.textContent = `Carrito (${carrito.length})`;
+        const totalUnidades = carrito.reduce((acc, item) => acc + (item.cantidad || 1), 0);
+        contador.textContent = `Carrito (${totalUnidades})`;
     }
 }
 
@@ -79,9 +99,9 @@ function renderizarCatalogo(lista) {
             <p class="descripcion">${juego.descripcion}</p>
             <p class="precio">₡${precioFormateado}</p>
             <p class="stock">Disponibles: ${juego.stock}</p>
-            <button onclick="agregarAlCarrito('${juego.nombre.replace(/'/g, "\\'")}', ${juego.precio})">
-                Agregar al Carrito
-            </button>
+          <button onclick="agregarAlCarrito(${juego.id}, '${juego.nombre.replace(/'/g, "\\'")}', ${juego.precio}, ${juego.stock})" ${juego.stock <= 0 ? 'disabled' : ''}>
+            ${juego.stock > 0 ? 'Agregar al Carrito' : 'Agotado'}
+        </button>
         `;
 
         contenedor.appendChild(card);
@@ -216,4 +236,158 @@ async function eliminarProducto(id, nombre) {
         console.error('Error al eliminar:', error);
         alert('Error de conexión con el servidor.');
     }
+}
+
+function renderizarCarrito() {
+    const contenedor = document.getElementById('items-carrito');
+    const totalEl = document.getElementById('total-carrito');
+    const btnFinalizar = document.getElementById('btn-finalizar-pedido');
+    if (!contenedor || !totalEl) return;
+
+    if (carrito.length === 0) {
+        contenedor.innerHTML = '<p>El carrito está vacío.</p>';
+        totalEl.textContent = 'Total: ₡0.00';
+        if (btnFinalizar) btnFinalizar.disabled = true;
+        return;
+    }
+
+    if (btnFinalizar) btnFinalizar.disabled = false;
+
+    let total = 0;
+    contenedor.innerHTML = carrito.map((item, idx) => {
+        const cantidad = item.cantidad || 1;
+        const subtotal = Number(item.precio) * cantidad;
+        total += subtotal;
+        const subtotalFmt = subtotal.toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.5rem;">
+                <span>${item.nombre} (x${cantidad}) — ₡${subtotalFmt}</span>
+                <button type="button" onclick="quitarDelCarrito(${idx})">Quitar</button>
+            </div>
+        `;
+    }).join('');
+
+    const totalFmt = total.toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    totalEl.textContent = `Total: ₡${totalFmt}`;
+}
+
+function quitarDelCarrito(index) {
+    carrito.splice(index, 1);
+    localStorage.setItem('carrito_videojuegos', JSON.stringify(carrito));
+    actualizarContador();
+    renderizarCarrito();
+}
+
+async function finalizarPedido() {
+    if (carrito.length === 0) {
+        alert('Tu carrito está vacío.');
+        return;
+    }
+
+     await cargarProductos();
+const errorValidacion = validarCarritoAntesDeConfirmar();
+if (errorValidacion) {
+    renderizarCarrito();
+    alert(errorValidacion);
+    return;
+    }
+
+    const total = carrito.reduce((acc, item) => acc + Number(item.precio) * (item.cantidad || 1), 0);
+    const itemsFormateados = carrito
+        .map(item => `${item.id}:${item.cantidad || 1}:${Number(item.precio)}`)
+        .join('|');
+
+    const payload = {
+        idCliente: '1',
+        total: String(total.toFixed(2)),
+        items: itemsFormateados
+    };
+
+    try {
+        const respuesta = await fetch(API_PEDIDOS_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        const resultado = await respuesta.json();
+
+        if (respuesta.ok && resultado.ok) {
+            alert(`¡Pedido #${resultado.idPedido} confirmado! Stock actualizado en MySQL.`);
+            carrito = [];
+            localStorage.setItem('carrito_videojuegos', JSON.stringify(carrito));
+            actualizarContador();
+            renderizarCarrito();
+            cargarProductos();
+            cargarHistorialPedidos();
+        } else {
+            alert('No se pudo procesar el pedido: ' + (resultado.error || 'Error desconocido'));
+        }
+    } catch (error) {
+        console.error('Error al enviar pedido:', error);
+        alert('Error de conexión con el servidor al confirmar el pedido.');
+    }
+}
+
+function validarCarritoAntesDeConfirmar() {
+    for (const item of carrito) {
+        const productoActual = productosCache.find(p => Number(p.id) === Number(item.id));
+
+        if (!productoActual) {
+            return `El producto "${item.nombre}" ya no está disponible en el catálogo.`;
+        }
+
+        const cantidadSolicitada = item.cantidad || 1;
+        if (productoActual.stock <= 0) {
+            return `"${productoActual.nombre}" está agotado.`;
+        }
+
+        if (cantidadSolicitada > productoActual.stock) {
+            return `Solo quedan ${productoActual.stock} unidad(es) de "${productoActual.nombre}" (tienes ${cantidadSolicitada} en el carrito).`;
+        }
+    }
+    return null;
+}
+
+async function cargarHistorialPedidos() {
+    const contenedor = document.getElementById('historial-pedidos');
+    if (!contenedor) return;
+
+    try {
+        const respuesta = await fetch(API_PEDIDOS_URL);
+        if (!respuesta.ok) throw new Error('Error al cargar el historial de pedidos');
+
+        const pedidos = await respuesta.json();
+        renderizarHistorialPedidos(pedidos);
+    } catch (error) {
+        console.error('Error cargando historial:', error);
+        contenedor.innerHTML = '<p>No se pudo cargar el historial de pedidos.</p>';
+    }
+}
+
+function renderizarHistorialPedidos(pedidos) {
+    const contenedor = document.getElementById('historial-pedidos');
+    if (!contenedor) return;
+
+    if (!Array.isArray(pedidos) || pedidos.length === 0) {
+        contenedor.innerHTML = '<p>Aún no hay pedidos registrados.</p>';
+        return;
+    }
+
+    contenedor.innerHTML = pedidos.map(p => {
+        const totalFmt = Number(p.total).toLocaleString('es-CR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+        const fechaTexto = p.fechaPedido ? String(p.fechaPedido).replace('T', ' ').slice(0, 19) : 'Sin fecha';
+
+        return `
+            <div style="padding: 0.75rem; border: 1px solid #3a3f52; border-radius: 6px; margin-bottom: 0.6rem;">
+                <div><strong>Pedido #${p.idPedido}</strong> — Cliente: <strong>${p.clienteNombre}</strong></div>
+                <div>Fecha y hora: ${fechaTexto}</div>
+                <div>Total: ₡${totalFmt}</div>
+            </div>
+        `;
+    }).join('');
 }

@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS pedidos (
     FOREIGN KEY (id_cliente) REFERENCES clientes(id_cliente) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS detalle_pedido (
+    id_detalle INT AUTO_INCREMENT PRIMARY KEY,
+    id_pedido INT NOT NULL,
+    id_producto INT NOT NULL,
+    cantidad INT NOT NULL,
+    precio_unitario DECIMAL(10, 2) NOT NULL,
+    FOREIGN KEY (id_pedido) REFERENCES pedidos(id_pedido) ON DELETE CASCADE,
+    FOREIGN KEY (id_producto) REFERENCES productos(id_producto)
+);
+
 
 INSERT INTO categorias (nombre) VALUES 
 ('Acción'),
@@ -57,4 +67,12 @@ INSERT INTO clientes (nombre, correo, contrasena) VALUES
 
 SELECT * FROM categorias;
 SELECT * FROM productos;
+SELECT * FROM clientes;
+
+SELECT id_producto, nombre, precio, stock FROM productos;
+
+SELECT * FROM pedidos;
+SELECT * FROM detalle_pedido;
+
+DESCRIBE pedidos;
 SELECT * FROM clientes;

@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +25,9 @@ public class SeviHTTP {
 
         // Ruta de la API para productos (GET, POST, PUT, DELETE)
         server.createContext("/api/productos", SeviHTTP::manejarProductos);
+
+        // Ruta de la API para pedidos (GET, POST, PUT, DELETE)
+        server.createContext("/api/pedidos", SeviHTTP::manejarPedidos);
 
         // Ruta para servir los archivos estáticos de la carpeta frontend
         server.createContext("/", SeviHTTP::manejarArchivosEstaticos);
@@ -98,6 +102,82 @@ public class SeviHTTP {
             e.printStackTrace();
             enviarRespuesta(exchange, 500, "{\"error\":\"" + escaparJson(e.getMessage()) + "\"}", "application/json; charset=UTF-8");
         }
+    }
+
+    private static void manejarPedidos(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "POST, OPTIONS");
+        exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type");
+
+        String metodo = exchange.getRequestMethod();
+        if ("OPTIONS".equalsIgnoreCase(metodo)) {
+        exchange.sendResponseHeaders(204, -1);
+        return;
+        }
+
+        if ("GET".equalsIgnoreCase(metodo)) {
+            try (Connection conn = conexionDB.conectar()) {
+                List<PedidoDAO.ResumenPedido> pedidos = PedidoDAO.listarPedidos(conn);
+                String json = serializarListaPedidosJson(pedidos);
+                enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
+            } catch (SQLException e) {
+                e.printStackTrace();
+                String msg = escaparJson(e.getMessage());
+                enviarRespuesta(exchange, 500, "{\"ok\":false,\"error\":\"" + msg + "\"}", "application/json; charset=UTF-8");
+            }
+            return;
+        }
+
+        if (!"POST".equalsIgnoreCase(metodo)) {
+        enviarRespuesta(exchange, 405, "{\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+        return;
+        }
+
+        try {
+            String body = leerCuerpo(exchange.getRequestBody());
+            Map<String, String> datos = parsearDatos(body);
+
+            int idCliente = Integer.parseInt(datos.getOrDefault("idCliente", "1"));
+            double total = Double.parseDouble(datos.getOrDefault("total", "0"));
+            String itemsRaw = datos.getOrDefault("items", "");
+
+            List<PedidoDAO.ItemPedido> items = parsearItemsPedido(itemsRaw);
+            if (items.isEmpty() || total <= 0) {
+                enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"El pedido no tiene productos válidos\"}", "application/json; charset=UTF-8");
+                return;
+            }
+
+            int idPedido;
+            try (Connection conn = conexionDB.conectar()) {
+                idPedido = PedidoDAO.crearPedido(conn, idCliente, total, items);
+        }
+
+            String jsonOk = "{\"ok\":true,\"idPedido\":" + idPedido + "}";
+            enviarRespuesta(exchange, 201, jsonOk, "application/json; charset=UTF-8");
+
+        } catch (SQLException | NumberFormatException e) {
+            e.printStackTrace();
+            String msg = escaparJson(e.getMessage());
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"" + msg + "\"}", "application/json; charset=UTF-8");
+        }
+    }
+
+    private static List<PedidoDAO.ItemPedido> parsearItemsPedido(String itemsRaw) {
+        List<PedidoDAO.ItemPedido> lista = new java.util.ArrayList<>();
+        if (itemsRaw == null || itemsRaw.isBlank()) {
+            return lista;
+        }
+        String[] bloques = itemsRaw.split("\\|");
+        for (String bloque : bloques) {
+            String[] partes = bloque.split(":");
+            if (partes.length == 3) {
+                int idProducto = Integer.parseInt(partes[0].trim());
+                int cantidad = Integer.parseInt(partes[1].trim());
+                double precioUnitario = Double.parseDouble(partes[2].trim());
+                lista.add(new PedidoDAO.ItemPedido(idProducto, cantidad, precioUnitario));
+            }
+        }
+        return lista;
     }
 
     private static void manejarArchivosEstaticos(HttpExchange exchange) throws IOException {
@@ -203,4 +283,22 @@ public class SeviHTTP {
         if (lower.endsWith(".webp")) return "image/webp";
         return "application/octet-stream";
     }
+
+    private static String serializarListaPedidosJson(List<PedidoDAO.ResumenPedido> pedidos) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < pedidos.size(); i++) {
+            if (i > 0) sb.append(",");
+            PedidoDAO.ResumenPedido p = pedidos.get(i);
+            sb.append("{")
+              .append("\"idPedido\":").append(p.idPedido).append(",")
+              .append("\"idCliente\":").append(p.idCliente).append(",")
+              .append("\"clienteNombre\":\"").append(escaparJson(p.clienteNombre != null ? p.clienteNombre : "")).append("\",")
+              .append("\"total\":").append(p.total).append(",")
+              .append("\"fechaPedido\":\"").append(escaparJson(p.fechaPedido != null ? p.fechaPedido : "")).append("\"")
+              .append("}");
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+
 }

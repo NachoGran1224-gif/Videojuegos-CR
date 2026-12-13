@@ -17,6 +17,40 @@
     </header>
 
     <main>
+
+        <section id="panel-sesion" style="margin-bottom: 1.5rem; padding: 1rem; border: 1px solid #ccc;">
+    <div id="acceso-tabs-box">
+       <div style="display: flex; gap: 1rem; margin-bottom: 0.9rem;">
+            <button type="button" id="tab-btn-login" onclick="cambiarPestanaAcceso('login')" style="padding: 0.45rem 0.9rem; font-weight: bold;">Iniciar Sesión</button>
+            <button type="button" id="tab-btn-registro" onclick="cambiarPestanaAcceso('registro')" style="padding: 0.45rem 0.9rem;">Registrarse</button>
+        </div>
+
+        <div id="form-login-box">
+            <h2>Iniciar Sesión</h2>
+            <input type="text" id="input-usuario-login" placeholder="Nombre de usuario" style="margin-right: 0.5rem;">
+            <button type="button" onclick="iniciarSesionUsuario()">Entrar</button>
+        </div>
+
+        <div id="form-registro-box" style="display: none;">
+            <h2>Registrarse</h2>
+            <input type="text" id="input-usuario-registro" placeholder="Nombre de usuario" style="margin-right: 0.5rem;">
+            <select id="select-rol-registro" style="margin-right: 0.5rem;">
+                <option value="usuario">Usuario</option>
+                <option value="admin">Administrador</option>
+            </select>
+            <button type="button" onclick="registrarNuevoUsuario()">Crear Cuenta</button>
+        </div>
+    </div>
+
+    <div id="info-sesion-box" style="display: none;">
+        <p id="texto-sesion-activa" style="font-weight: bold; margin-bottom: 0.5rem;"></p>
+        <a id="link-admin-nav" href="admin.html" style="display: none; margin-right: 1rem; font-weight: bold;">Ir al Panel Admin</a>
+        <button type="button" onclick="cerrarSesionManual()">Cerrar Sesión</button>
+    </div>
+
+    <p id="mensaje-sesion" style="margin-top: 0.5rem; font-weight: bold;"></p>
+        </section>
+
         <div class="barra-superior">
             <h2>Catálogo de Videojuegos</h2>
             <select id="filtro-categoria" onchange="filtrarPorCategoria()">
@@ -45,7 +79,7 @@
     <button type="button" onclick="window.location.href='/api/pedidos/exportar'" style="margin-bottom: 1rem;">
     Exportar reporte a Excel
     </button>
-    
+
     <div id="historial-pedidos"></div>
 </section>
 
@@ -56,5 +90,189 @@
     </footer>
 
     <script src="app.js"></script>
+
+    <script>
+        let sesionActual = { activa: false, usuario: null, rol: null };
+        let navegandoInternamente = false;
+
+        function cambiarPestanaAcceso(pestana) {
+            const loginBox = document.getElementById("form-login-box");
+            const registroBox = document.getElementById("form-registro-box");
+            const btnLogin = document.getElementById("tab-btn-login");
+            const btnRegistro = document.getElementById("tab-btn-registro");
+            const msg = document.getElementById("mensaje-sesion");
+
+            if (pestana === "registro") {
+                loginBox.style.display = "none";
+                registroBox.style.display = "block";
+                btnLogin.style.fontWeight = "normal";
+                btnRegistro.style.fontWeight = "bold";
+            } else {
+                loginBox.style.display = "block";
+                registroBox.style.display = "none";
+                btnLogin.style.fontWeight = "bold";
+                btnRegistro.style.fontWeight = "normal";
+            }
+            if (msg) msg.textContent = "";
+        }
+
+        function bloquearCarritoSinSesion() {
+            // Bloquea clics en botones de agregar al carrito si no hay sesión o no es 'usuario'
+            document.addEventListener("click", (e) => {
+                const btn = e.target.closest("button");
+                if (!btn) return;
+                const textoBtn = (btn.textContent || "").toLowerCase();
+                const esBotonCarrito = textoBtn.includes("carrito") || textoBtn.includes("agregar");
+
+                if (esBotonCarrito && (!sesionActual.activa || sesionActual.rol !== "usuario")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const msg = document.getElementById("mensaje-sesion");
+                    if (msg) {
+                        msg.style.color = "#b91c1c";
+                        msg.textContent = "Debes iniciar sesión como Usuario para agregar videojuegos al carrito.";
+                    }
+                }
+            }, true);
+        }
+
+        function aplicarVisibilidadPorRol(sesion) {
+            sesionActual = sesion;
+            const tabsBox = document.getElementById("acceso-tabs-box");
+            const infoSesion = document.getElementById("info-sesion-box");
+            const textoSesion = document.getElementById("texto-sesion-activa");
+            const linkAdmin = document.getElementById("link-admin-nav");
+
+            const contenedorProductos = document.getElementById("contenedor-productos");
+            const seccionCarrito = document.getElementById("seccion-carrito");
+            const bloqueFiltros = contenedorProductos ? contenedorProductos.previousElementSibling : null;
+            const seccionHistorial = document.getElementById("seccion-historial");
+
+            if (!sesion.activa) {
+                tabsBox.style.display = "block";
+                infoSesion.style.display = "none";
+                linkAdmin.style.display = "none";
+                if (bloqueFiltros) bloqueFiltros.style.display = "none";
+                if (contenedorProductos) contenedorProductos.style.display = "none";
+                if (seccionCarrito) seccionCarrito.style.display = "none";
+                if (seccionHistorial) seccionHistorial.style.display = "none";
+                return;
+            }
+
+            tabsBox.style.display = "none";
+            infoSesion.style.display = "block";
+            const etiquetaRol = sesion.rol === "admin" ? "Administrador" : "Usuario";
+            textoSesion.textContent = `Sesión activa: ${sesion.usuario} (${etiquetaRol})`;
+
+            const esAdmin = sesion.rol === "admin";
+            linkAdmin.style.display = esAdmin ? "inline-block" : "none";
+            if (seccionHistorial) seccionHistorial.style.display = esAdmin ? "block" : "none";
+
+            if (bloqueFiltros) bloqueFiltros.style.display = "block";
+            if (contenedorProductos) contenedorProductos.style.display = "grid";
+            if (seccionCarrito) seccionCarrito.style.display = esAdmin ? "none" : "block";
+        }
+
+        async function registrarNuevoUsuario() {
+            const usuario = document.getElementById("input-usuario-registro").value.trim();
+            const rol = document.getElementById("select-rol-registro").value;
+            const msg = document.getElementById("mensaje-sesion");
+
+            if (!usuario) {
+                msg.style.color = "#b91c1c";
+                msg.textContent = "Escribe un nombre de usuario para registrarte.";
+                return;
+            }
+
+            try {
+                const resp = await fetch("/api/sesion/registro", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ usuario, rol })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    msg.style.color = "#b91c1c";
+                    msg.textContent = data.error || "No se pudo completar el registro.";
+                    return;
+                }
+                document.getElementById("input-usuario-registro").value = "";
+                aplicarVisibilidadPorRol(data);
+                msg.style.color = "#15803d";
+                msg.textContent = `Cuenta creada y sesión iniciada como ${data.usuario}.`;
+            } catch (e) {
+                msg.style.color = "#b91c1c";
+                msg.textContent = "Error de conexión al registrarte.";
+            }
+        }
+
+        async function iniciarSesionUsuario() {
+            const usuario = document.getElementById("input-usuario-login").value.trim();
+            const msg = document.getElementById("mensaje-sesion");
+
+            if (!usuario) {
+                msg.style.color = "#b91c1c";
+                msg.textContent = "Escribe tu nombre de usuario.";
+                return;
+            }
+
+            try {
+                const resp = await fetch("/api/sesion/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ usuario })
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.ok) {
+                    msg.style.color = "#b91c1c";
+                    msg.textContent = data.error || "No se pudo iniciar sesión.";
+                    return;
+                }
+                msg.textContent = "";
+                document.getElementById("input-usuario-login").value = "";
+                aplicarVisibilidadPorRol(data);
+            } catch (e) {
+                msg.style.color = "#b91c1c";
+                msg.textContent = "Error de conexión al iniciar sesión.";
+            }
+        }
+
+        async function cerrarSesionManual() {
+            try {
+                await fetch("/api/sesion/logout", { method: "POST", keepalive: true });
+            } catch (e) {}
+            aplicarVisibilidadPorRol({ activa: false, usuario: null, rol: null });
+            cambiarPestanaAcceso("login");
+            const msg = document.getElementById("mensaje-sesion");
+            msg.style.color = "#1f2937";
+            msg.textContent = "Sesión cerrada correctamente.";
+        }
+
+        document.addEventListener("click", (e) => {
+            const enlace = e.target.closest("a");
+            if (enlace && enlace.getAttribute("href") === "admin.html") {
+                navegandoInternamente = true;
+            }
+        });
+
+        window.addEventListener("pagehide", () => {
+            if (sesionActual.activa && !navegandoInternamente) {
+                navigator.sendBeacon("/api/sesion/logout");
+            }
+        });
+
+        bloquearCarritoSinSesion();
+
+        document.addEventListener("DOMContentLoaded", async () => {
+            try {
+                const resp = await fetch("/api/sesion");
+                const data = await resp.json();
+                aplicarVisibilidadPorRol(data);
+            } catch (e) {
+                aplicarVisibilidadPorRol({ activa: false, usuario: null, rol: null });
+            }
+        });
+</script>
+
 </body>
 </html>

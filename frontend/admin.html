@@ -145,6 +145,38 @@
     <footer>
         <p>&copy; 2026 Videojuegos CR - Luis Ignacio Granados Mena - Universidad Castro Carazo</p>
     </footer>
-    
+
+    <script>
+    let esAdminVerificado = false;
+    let volviendoATienda = false;
+
+    document.addEventListener("click", (e) => {
+        const enlace = e.target.closest("a");
+        if (enlace && enlace.getAttribute("href") === "index.html") {
+            volviendoATienda = true;
+        }
+    });
+
+    window.addEventListener("pagehide", () => {
+        if (esAdminVerificado && !volviendoATienda) {
+            navigator.sendBeacon("/api/sesion/logout");
+        }
+    });
+
+    document.addEventListener("DOMContentLoaded", async () => {
+        try {
+            const resp = await fetch("/api/sesion");
+            const data = await resp.json();
+            if (!data.activa || data.rol !== "admin") {
+                window.location.href = "index.html";
+                return;
+            }
+            esAdminVerificado = true;
+        } catch (e) {
+            window.location.href = "index.html";
+        }
+    });
+</script>
+
 </body>
 </html>

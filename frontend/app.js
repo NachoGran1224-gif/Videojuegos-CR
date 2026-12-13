@@ -293,6 +293,22 @@ if (errorValidacion) {
     return;
     }
 
+    let usuarioSesion = null;
+    try {
+        const respSesion = await fetch('/api/sesion');
+        if (respSesion.ok) {
+            const dataSesion = await respSesion.json();
+            if (dataSesion && dataSesion.activa && dataSesion.usuario) {
+                usuarioSesion = dataSesion.usuario;
+            }
+        }
+    } catch (e) {}
+
+    if (!usuarioSesion) {
+        alert('Debes iniciar sesión como Usuario para confirmar el pedido.');
+        return;
+    }
+
     const total = carrito.reduce((acc, item) => acc + Number(item.precio) * (item.cantidad || 1), 0);
     const itemsFormateados = carrito
         .map(item => `${item.id}:${item.cantidad || 1}:${Number(item.precio)}`)
@@ -300,6 +316,8 @@ if (errorValidacion) {
 
     const payload = {
         idCliente: '1',
+        clienteNombre: usuarioSesion,
+        usuario: usuarioSesion,
         total: String(total.toFixed(2)),
         items: itemsFormateados
     };

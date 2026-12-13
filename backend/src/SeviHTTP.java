@@ -34,6 +34,11 @@ public class SeviHTTP {
 
         server.createContext("/api/upload", SeviHTTP::subirImagen);
 
+        server.createContext("/api/sesion/registro", SeviHTTP::registrarUsuario);
+        server.createContext("/api/sesion/login", SeviHTTP::iniciarSesion);
+        server.createContext("/api/sesion", SeviHTTP::consultarSesion);
+        server.createContext("/api/sesion/logout", SeviHTTP::cerrarSesion);
+
         // Ruta para servir los archivos estáticos de la carpeta frontend
         server.createContext("/", SeviHTTP::manejarArchivosEstaticos);
 
@@ -145,6 +150,7 @@ public class SeviHTTP {
             int idCliente = Integer.parseInt(datos.getOrDefault("idCliente", "1"));
             double total = Double.parseDouble(datos.getOrDefault("total", "0"));
             String itemsRaw = datos.getOrDefault("items", "");
+            String nombreCliente = datos.getOrDefault("clienteNombre", datos.getOrDefault("usuario", "")).trim();
 
             List<PedidoDAO.ItemPedido> items = parsearItemsPedido(itemsRaw);
             if (items.isEmpty() || total <= 0) {
@@ -152,10 +158,11 @@ public class SeviHTTP {
                 return;
             }
 
-            int idPedido;
+           int idPedido;
             try (Connection conn = conexionDB.conectar()) {
-                idPedido = PedidoDAO.crearPedido(conn, idCliente, total, items);
-        }
+                int idClienteResuelto = PedidoDAO.resolverIdClientePorNombre(conn, nombreCliente, idCliente);
+                idPedido = PedidoDAO.crearPedido(conn, idClienteResuelto, total, items);
+            }
 
             String jsonOk = "{\"ok\":true,\"idPedido\":" + idPedido + "}";
             enviarRespuesta(exchange, 201, jsonOk, "application/json; charset=UTF-8");
@@ -427,4 +434,141 @@ public class SeviHTTP {
         enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
     }
 
+    private static final class DatosSesion {
+        final String usuario;
+        final String rol;
+
+        DatosSesion(String usuario, String rol) {
+            this.usuario = usuario;
+            this.rol = rol;
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> CUENTAS_REGISTRADAS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, DatosSesion> SESIONES_ACTIVAS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String obtenerTokenSesion(HttpExchange exchange) {
+        List<String> cookies = exchange.getRequestHeaders().get("Cookie");
+        if (cookies == null) return null;
+        for (String header : cookies) {
+            for (String parte : header.split(";")) {
+                String p = parte.trim();
+                if (p.startsWith("VJCR_SESSION=")) {
+                    return p.substring("VJCR_SESSION=".length()).trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static DatosSesion obtenerSesionActiva(HttpExchange exchange) {
+        String token = obtenerTokenSesion(exchange);
+        return (token != null) ? SESIONES_ACTIVAS.get(token) : null;
+    }
+
+    private static String extraerCampoJson(String body, String campo) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("\"" + campo + "\"\\s*:\\s*\"([^\"]+)\"")
+                .matcher(body);
+        return m.find() ? m.group(1).trim() : "";
+    }
+
+    private static void registrarUsuario(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"ok\":false,\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        String usuario = extraerCampoJson(body, "usuario");
+        String rolSolicitado = extraerCampoJson(body, "rol").toLowerCase(java.util.Locale.ROOT);
+
+        if (usuario.isEmpty()) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Debes indicar un nombre de usuario para registrarte\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String clave = usuario.toLowerCase(java.util.Locale.ROOT);
+        if (CUENTAS_REGISTRADAS.containsKey(clave)) {
+            enviarRespuesta(exchange, 409, "{\"ok\":false,\"error\":\"Ese nombre de usuario ya está registrado\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String rol = "admin".equals(rolSolicitado) ? "admin" : "usuario";
+        CUENTAS_REGISTRADAS.put(clave, rol);
+
+        String token = java.util.UUID.randomUUID().toString();
+        SESIONES_ACTIVAS.put(token, new DatosSesion(usuario, rol));
+        exchange.getResponseHeaders().add("Set-Cookie", "VJCR_SESSION=" + token + "; Path=/; HttpOnly; SameSite=Lax");
+
+        String json = "{\"ok\":true,\"activa\":true,\"usuario\":\"" + escaparJson(usuario) + "\",\"rol\":\"" + escaparJson(rol) + "\"}";
+        enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
+    }
+
+    private static void iniciarSesion(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"ok\":false,\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        String usuario = extraerCampoJson(body, "usuario");
+        if (usuario.isEmpty() && !body.isBlank() && !body.startsWith("{")) {
+            usuario = body.trim();
+        }
+
+        if (usuario.isEmpty()) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Debes indicar tu nombre de usuario\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String rol = CUENTAS_REGISTRADAS.get(usuario.toLowerCase(java.util.Locale.ROOT));
+        if (rol == null) {
+            enviarRespuesta(exchange, 401, "{\"ok\":false,\"error\":\"Usuario no encontrado. Regístrate primero en la pestaña Registrarse\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String token = java.util.UUID.randomUUID().toString();
+        SESIONES_ACTIVAS.put(token, new DatosSesion(usuario, rol));
+        exchange.getResponseHeaders().add("Set-Cookie", "VJCR_SESSION=" + token + "; Path=/; HttpOnly; SameSite=Lax");
+
+        String json = "{\"ok\":true,\"activa\":true,\"usuario\":\"" + escaparJson(usuario) + "\",\"rol\":\"" + escaparJson(rol) + "\"}";
+        enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
+    }
+
+    private static void consultarSesion(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"ok\":false,\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        DatosSesion sesion = obtenerSesionActiva(exchange);
+        if (sesion == null) {
+            enviarRespuesta(exchange, 200, "{\"ok\":true,\"activa\":false,\"usuario\":null,\"rol\":null}", "application/json; charset=UTF-8");
+        } else {
+            String json = "{\"ok\":true,\"activa\":true,\"usuario\":\"" + escaparJson(sesion.usuario) + "\",\"rol\":\"" + escaparJson(sesion.rol) + "\"}";
+            enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
+        }
+    }
+
+    private static void cerrarSesion(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"ok\":false,\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String token = obtenerTokenSesion(exchange);
+        if (token != null) {
+            SESIONES_ACTIVAS.remove(token);
+        }
+        exchange.getResponseHeaders().add("Set-Cookie", "VJCR_SESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+        enviarRespuesta(exchange, 200, "{\"ok\":true,\"activa\":false,\"usuario\":null,\"rol\":null}", "application/json; charset=UTF-8");
+    }
 }

@@ -117,4 +117,40 @@ public class PedidoDAO {
         return lista;
     }
 
+    public static int resolverIdClientePorNombre(Connection conn, String nombreCliente, int idClienteFallback) throws SQLException {
+        if (nombreCliente == null || nombreCliente.isBlank()) {
+            return idClienteFallback;
+        }
+        String limpio = nombreCliente.trim();
+
+        String sqlBuscar = "SELECT id_cliente FROM clientes WHERE LOWER(nombre) = LOWER(?) LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sqlBuscar)) {
+            ps.setString(1, limpio);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt("id_cliente");
+                }
+            }
+        }
+
+        String correoGenerado = limpio.toLowerCase().replaceAll("[^a-z0-9._-]", "") + "@videojuegoscr.local";
+        if (correoGenerado.startsWith("@")) {
+            correoGenerado = "cliente" + correoGenerado;
+        }
+
+        String sqlInsertar = "INSERT INTO clientes (nombre, correo, contrasena) VALUES (?, ?, ?)";
+        try (PreparedStatement psInsert = conn.prepareStatement(sqlInsertar, Statement.RETURN_GENERATED_KEYS)) {
+            psInsert.setString(1, limpio);
+            psInsert.setString(2, correoGenerado);
+            psInsert.setString(3, "cliente_auto");
+            psInsert.executeUpdate();
+            try (ResultSet rsKeys = psInsert.getGeneratedKeys()) {
+                if (rsKeys.next()) {
+                    return rsKeys.getInt(1);
+                }
+            }
+        }
+        return idClienteFallback;
+    }
+
 }

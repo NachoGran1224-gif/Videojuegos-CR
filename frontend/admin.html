@@ -72,10 +72,79 @@
         </section>
     </main>
 
+
+    <script src="app.js"></script>
+
+    <section id="seccion-subir-imagen" style="margin-top: 2rem; padding: 1rem; border: 1px solid #ccc;">
+    <h2>Subir portada de videojuego</h2>
+    <p>Formatos permitidos: JPG, JPEG o PNG. Tamaño máximo: 2 MB.</p>
+    <input type="file" id="input-imagen-portada" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+    <button type="button" id="btn-subir-imagen" onclick="subirPortadaVideojuego()">Subir imagen</button>
+    <p id="estado-subida-imagen" style="margin-top: 0.75rem; font-weight: bold;"></p>
+    </section>
+
+    <script>
+    async function subirPortadaVideojuego() {
+        const input = document.getElementById("input-imagen-portada");
+        const estado = document.getElementById("estado-subida-imagen");
+        const archivo = input.files && input.files[0];
+
+        if (!archivo) {
+            estado.style.color = "#b91c1c";
+            estado.textContent = "Selecciona una imagen antes de subir.";
+            return;
+        }
+
+        const maxBytes = 2 * 1024 * 1024;
+        const nombreLower = archivo.name.toLowerCase();
+        const tipoValido = nombreLower.endsWith(".jpg") || nombreLower.endsWith(".jpeg") || nombreLower.endsWith(".png");
+
+        if (!tipoValido) {
+            estado.style.color = "#b91c1c";
+            estado.textContent = "Tipo de archivo no permitido. Solo se aceptan JPG, JPEG o PNG.";
+            return;
+        }
+
+        if (archivo.size > maxBytes) {
+            estado.style.color = "#b91c1c";
+            estado.textContent = "El archivo supera el tamaño máximo permitido de 2 MB.";
+            return;
+        }
+
+        estado.style.color = "#1f2937";
+        estado.textContent = "Subiendo imagen...";
+
+        try {
+            const resp = await fetch("/api/upload", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/octet-stream",
+                    "X-File-Name": encodeURIComponent(archivo.name)
+                },
+                body: archivo
+            });
+
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) {
+                estado.style.color = "#b91c1c";
+                estado.textContent = data.error || "Error al subir la imagen.";
+                return;
+            }
+
+            estado.style.color = "#15803d";
+            estado.textContent = `Imagen subida correctamente: ${data.ruta} (${(data.tamanoBytes / 1024).toFixed(1)} KB).`;
+            input.value = "";
+        } catch (err) {
+            estado.style.color = "#b91c1c";
+            estado.textContent = "Error de conexión al subir el archivo.";
+        }
+    }
+    </script>
+
+
     <footer>
         <p>&copy; 2026 Videojuegos CR - Luis Ignacio Granados Mena - Universidad Castro Carazo</p>
     </footer>
-
-    <script src="app.js"></script>
+    
 </body>
 </html>

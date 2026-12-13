@@ -29,7 +29,10 @@ public class SeviHTTP {
         // Ruta de la API para pedidos (GET, POST, PUT, DELETE)
         server.createContext("/api/pedidos", SeviHTTP::manejarPedidos);
 
+        // Ruta de la API para exportar pedidos a Excel
         server.createContext("/api/pedidos/exportar", SeviHTTP::exportarPedidosExcel);
+
+        server.createContext("/api/upload", SeviHTTP::subirImagen);
 
         // Ruta para servir los archivos estáticos de la carpeta frontend
         server.createContext("/", SeviHTTP::manejarArchivosEstaticos);
@@ -341,6 +344,87 @@ public class SeviHTTP {
             String msg = escaparJson(e.getMessage());
             enviarRespuesta(exchange, 500, "{\"ok\":false,\"error\":\"" + msg + "\"}", "application/json; charset=UTF-8");
         }
+    }
+
+    private static void subirImagen(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "POST, OPTIONS");
+            exchange.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type, X-File-Name");
+            exchange.sendResponseHeaders(204, -1);
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"ok\":false,\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        final long MAX_BYTES = 2L * 1024L * 1024L; // 2 MB
+        String rawName = exchange.getRequestHeaders().getFirst("X-File-Name");
+        if (rawName == null || rawName.isBlank()) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Falta el nombre del archivo (X-File-Name)\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        String cleanName = java.nio.file.Paths.get(rawName).getFileName().toString()
+                .replaceAll("[^a-zA-Z0-9._-]", "_");
+        String lowerName = cleanName.toLowerCase(java.util.Locale.ROOT);
+        boolean esJpg = lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg");
+        boolean esPng = lowerName.endsWith(".png");
+
+        if (!esJpg && !esPng) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Tipo de archivo no permitido. Solo se aceptan JPG, JPEG o PNG\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        byte[] datos;
+        try (InputStream in = exchange.getRequestBody();
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            long totalLeido = 0;
+            int leidos;
+            while ((leidos = in.read(buffer)) != -1) {
+                totalLeido += leidos;
+                if (totalLeido > MAX_BYTES) {
+                    enviarRespuesta(exchange, 413, "{\"ok\":false,\"error\":\"El archivo supera el tamaño máximo permitido de 2 MB\"}", "application/json; charset=UTF-8");
+                    return;
+                }
+                out.write(buffer, 0, leidos);
+            }
+            datos = out.toByteArray();
+        }
+
+        if (datos.length == 0) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"El archivo está vacío\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        boolean firmaJpg = datos.length >= 3
+                && (datos[0] & 0xFF) == 0xFF
+                && (datos[1] & 0xFF) == 0xD8
+                && (datos[2] & 0xFF) == 0xFF;
+        boolean firmaPng = datos.length >= 8
+                && (datos[0] & 0xFF) == 0x89
+                && datos[1] == 0x50
+                && datos[2] == 0x4E
+                && datos[3] == 0x47;
+
+        if ((esJpg && !firmaJpg) || (esPng && !firmaPng)) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"El contenido del archivo no coincide con una imagen JPG o PNG válida\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        java.nio.file.Path carpetaImagenes = java.nio.file.Paths.get("frontend", "imagenes");
+        Files.createDirectories(carpetaImagenes);
+        java.nio.file.Path destino = carpetaImagenes.resolve(cleanName).normalize();
+        if (!destino.startsWith(carpetaImagenes.normalize())) {
+            enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Ruta de archivo inválida\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        Files.write(destino, datos);
+        String json = "{\"ok\":true,\"archivo\":\"" + escaparJson(cleanName) + "\",\"ruta\":\"imagenes/" + escaparJson(cleanName) + "\",\"tamanoBytes\":" + datos.length + "}";
+        enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
     }
 
 }

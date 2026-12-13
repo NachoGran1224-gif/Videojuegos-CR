@@ -1,3 +1,6 @@
+-- ==============================================
+-- DDL: Creación de la base de datos y sus tablas
+-- ==============================================
 CREATE DATABASE IF NOT EXISTS videojuegos_cr;
 USE videojuegos_cr;
 
@@ -47,7 +50,9 @@ CREATE TABLE IF NOT EXISTS detalle_pedido (
     FOREIGN KEY (id_producto) REFERENCES productos(id_producto)
 );
 
-
+-- ===============================
+-- DML: Insertar o consultar datos
+-- ===============================
 INSERT INTO categorias (nombre) VALUES 
 ('Acción'),
 ('Aventura'),

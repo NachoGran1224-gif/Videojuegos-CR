@@ -29,6 +29,8 @@ public class SeviHTTP {
         // Ruta de la API para pedidos (GET, POST, PUT, DELETE)
         server.createContext("/api/pedidos", SeviHTTP::manejarPedidos);
 
+        server.createContext("/api/pedidos/exportar", SeviHTTP::exportarPedidosExcel);
+
         // Ruta para servir los archivos estáticos de la carpeta frontend
         server.createContext("/", SeviHTTP::manejarArchivosEstaticos);
 
@@ -299,6 +301,46 @@ public class SeviHTTP {
         }
         sb.append("]");
         return sb.toString();
+    }
+
+    private static void exportarPedidosExcel(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            enviarRespuesta(exchange, 405, "{\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
+            return;
+        }
+
+        try (Connection conn = conexionDB.conectar()) {
+            List<PedidoDAO.ResumenPedido> pedidos = PedidoDAO.listarPedidos(conn);
+
+            StringBuilder csv = new StringBuilder();
+            csv.append('\uFEFF');
+            csv.append("sep=;\r\n");
+            csv.append("ID Pedido;ID Cliente;Cliente;Fecha y Hora;Total (CRC)\r\n");
+
+            for (PedidoDAO.ResumenPedido p : pedidos) {
+                String cliente = (p.clienteNombre != null ? p.clienteNombre : "").replace("\"", "\"\"");
+                String fecha = (p.fechaPedido != null ? p.fechaPedido : "").replaceAll("\\.\\d+$", "").replace("\"", "\"\"");
+                csv.append(p.idPedido).append(";")
+                   .append(p.idCliente).append(";")
+                   .append(cliente).append(";")
+                   .append(fecha).append(";")
+                   .append(String.format(java.util.Locale.forLanguageTag("es-CR"), "%.2f", p.total))
+                   .append("\r\n");
+            }
+
+            byte[] bytes = csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/csv; charset=UTF-8");
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"reporte_pedidos_videojuegos_cr.csv\"");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (java.io.OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            String msg = escaparJson(e.getMessage());
+            enviarRespuesta(exchange, 500, "{\"ok\":false,\"error\":\"" + msg + "\"}", "application/json; charset=UTF-8");
+        }
     }
 
 }

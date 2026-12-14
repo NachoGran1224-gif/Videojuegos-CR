@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
+//Clase DAO encargada de las operaciones CRUD (consultar, crear, actualizar y eliminar) de los videojuegos en la base de datos MySQL
 public class ProdDAO {
 
     //Lista de todos los productos (con el nombre de su categoría)
@@ -16,10 +17,12 @@ public class ProdDAO {
                      "LEFT JOIN categorias c ON p.id_categoria = c.id_categoria " +
                      "ORDER BY p.id_producto ASC";
 
+        //Abrimos conexión y preparamos/ejecutamos la consulta cerrando recursos automáticamente
         try (Connection conn = conexionDB.conectar();
              PreparedStatement ps = conn.prepareStatement(sql);
              ResultSet rs = ps.executeQuery()) {
 
+            //Recorremos cada fila devuelta por MySQL y la convertimos en un objeto Prod
             while (rs.next()) {
                 Prod prod = new Prod(
                     rs.getInt("id_producto"),
@@ -44,14 +47,16 @@ public class ProdDAO {
 
         try (Connection conn = conexionDB.conectar();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-
+            
+            //Asignamos cada campo del objeto Prod a su marcador '?' correspondiente
             ps.setString(1, p.getNombre());
             ps.setString(2, p.getDescripcion());
             ps.setDouble(3, p.getPrecio());
             ps.setInt(4, p.getStock());
             ps.setString(5, p.getImagen());
             ps.setInt(6, p.getCategoriaId());
-
+            
+            //executeUpdate() devuelve cuántas filas se insertaron; > 0 indica éxito
             return ps.executeUpdate() > 0;
         }
     }
@@ -71,7 +76,8 @@ public class ProdDAO {
             ps.setString(5, p.getImagen());
             ps.setInt(6, p.getCategoriaId());
             ps.setInt(7, p.getId());
-
+            
+            //Devuelve true si se modificó al menos un registro
             return ps.executeUpdate() > 0;
         }
     }
@@ -84,6 +90,7 @@ public class ProdDAO {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, idProducto);
+            // Devuelve true si se eliminó el producto
             return ps.executeUpdate() > 0;
         }
     }

@@ -15,31 +15,37 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+//Servidor HTTP nativo en Java (sin Jakarta) que atiende la API REST y los archivos del frontend para conectarlos con el backend
 public class SeviHTTP {
 
+    //Puerto donde se encuentra el servidor local (http://localhost:8080)
     private static final int PUERTO = 8080;
+    //Instancia compartida del DAO de productos para atender las operaciones del catálogo
     private static final ProdDAO prodDAO = new ProdDAO();
 
+    // Configura las rutas (endpoints) del servidor y arranca la escucha en el puerto 8080
     public static void main(String[] args) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(PUERTO), 0);
 
         // Ruta de la API para productos (GET, POST, PUT, DELETE)
         server.createContext("/api/productos", SeviHTTP::manejarProductos);
 
-        // Ruta de la API para pedidos (GET, POST, PUT, DELETE)
+        // Ruta de la API para pedidos (GET, POST)
         server.createContext("/api/pedidos", SeviHTTP::manejarPedidos);
 
-        // Ruta de la API para exportar pedidos a Excel
+        //Descarga del reporte de pedidos en formato CSV compatible con Excel
         server.createContext("/api/pedidos/exportar", SeviHTTP::exportarPedidosExcel);
 
+        //Subida de imágenes de productos a la carpeta frontend/imagenes
         server.createContext("/api/upload", SeviHTTP::subirImagen);
 
+        //Endpoints de registro, inicio de sesión, consulta y cierre de sesión
         server.createContext("/api/sesion/registro", SeviHTTP::registrarUsuario);
         server.createContext("/api/sesion/login", SeviHTTP::iniciarSesion);
         server.createContext("/api/sesion", SeviHTTP::consultarSesion);
         server.createContext("/api/sesion/logout", SeviHTTP::cerrarSesion);
 
-        // Ruta para servir los archivos estáticos de la carpeta frontend
+        //Ruta para servir los archivos estáticos de la carpeta frontend
         server.createContext("/", SeviHTTP::manejarArchivosEstaticos);
 
         server.setExecutor(null);
@@ -47,6 +53,7 @@ public class SeviHTTP {
         System.out.println("Servidor de Videojuegos CR corriendo en: http://localhost:" + PUERTO);
     }
 
+    //Atiende GET, POST, PUT y DELETE para productos y responde preflight OPTIONS (CORS)
     private static void manejarProductos(HttpExchange exchange) throws IOException {
         //Cabeceras CORS por si abrimos el HTML desde Live Server en otro puerto
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
@@ -62,11 +69,13 @@ public class SeviHTTP {
 
         try {
             if ("GET".equalsIgnoreCase(metodo)) {
+                //Lista todos los productos y los devuelve serializados en JSON
                 List<Prod> lista = prodDAO.listarProductos();
                 String json = convertirListaAJson(lista);
                 enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
 
             } else if ("POST".equalsIgnoreCase(metodo)) {
+                //Lee y parsea el cuerpo de la petición para crear un producto nuevo
                 String body = leerCuerpo(exchange.getRequestBody());
                 Map<String, String> datos = parsearDatos(body);
 
@@ -82,6 +91,7 @@ public class SeviHTTP {
                 enviarRespuesta(exchange, ok ? 201 : 400, "{\"ok\":" + ok + "}", "application/json; charset=UTF-8");
 
             } else if ("PUT".equalsIgnoreCase(metodo)) {
+                //Actualiza un producto existente a partir de su ID y campos recibidos
                 String body = leerCuerpo(exchange.getRequestBody());
                 Map<String, String> datos = parsearDatos(body);
 
@@ -98,6 +108,7 @@ public class SeviHTTP {
                 enviarRespuesta(exchange, ok ? 200 : 400, "{\"ok\":" + ok + "}", "application/json; charset=UTF-8");
 
             } else if ("DELETE".equalsIgnoreCase(metodo)) {
+                //Lee el parámetro ?id=... de la URL y elimina el producto que le corresponde ese id
                 String query = exchange.getRequestURI().getQuery();
                 Map<String, String> params = parsearDatos(query != null ? query : "");
                 int id = Integer.parseInt(params.get("id"));
@@ -114,6 +125,7 @@ public class SeviHTTP {
         }
     }
 
+    //Atiende GET (listar historial de pedidos) y POST (registrar un nuevo pedido en MySQL)
     private static void manejarPedidos(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         exchange.getResponseHeaders().add("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -125,6 +137,7 @@ public class SeviHTTP {
         return;
         }
 
+        //Consulta el historial de pedidos desde PedidoDAO
         if ("GET".equalsIgnoreCase(metodo)) {
             try (Connection conn = conexionDB.conectar()) {
                 List<PedidoDAO.ResumenPedido> pedidos = PedidoDAO.listarPedidos(conn);
@@ -137,12 +150,13 @@ public class SeviHTTP {
             }
             return;
         }
-
+        //Cualquier método distinto de GET o POST se rechaza con 405
         if (!"POST".equalsIgnoreCase(metodo)) {
         enviarRespuesta(exchange, 405, "{\"error\":\"Método no permitido\"}", "application/json; charset=UTF-8");
         return;
         }
 
+        //Se leen los datos del pedido, valida ítems/total, resuelve cliente y crea el pedido
         try {
             String body = leerCuerpo(exchange.getRequestBody());
             Map<String, String> datos = parsearDatos(body);
@@ -153,6 +167,7 @@ public class SeviHTTP {
             String nombreCliente = datos.getOrDefault("clienteNombre", datos.getOrDefault("usuario", "")).trim();
 
             List<PedidoDAO.ItemPedido> items = parsearItemsPedido(itemsRaw);
+            //Validación de que debe existir al menos un producto y un monto mayor a cero
             if (items.isEmpty() || total <= 0) {
                 enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"El pedido no tiene productos válidos\"}", "application/json; charset=UTF-8");
                 return;
@@ -160,6 +175,7 @@ public class SeviHTTP {
 
            int idPedido;
             try (Connection conn = conexionDB.conectar()) {
+                //Resuelve o crea el cliente según el nombre enviado antes de insertar el pedido
                 int idClienteResuelto = PedidoDAO.resolverIdClientePorNombre(conn, nombreCliente, idCliente);
                 idPedido = PedidoDAO.crearPedido(conn, idClienteResuelto, total, items);
             }
@@ -174,6 +190,7 @@ public class SeviHTTP {
         }
     }
 
+    //Convierte el texto codificado de ítems ("id:cant:precio|id2:cant2:precio2") en objetos ItemPedido
     private static List<PedidoDAO.ItemPedido> parsearItemsPedido(String itemsRaw) {
         List<PedidoDAO.ItemPedido> lista = new java.util.ArrayList<>();
         if (itemsRaw == null || itemsRaw.isBlank()) {
@@ -192,6 +209,7 @@ public class SeviHTTP {
         return lista;
     }
 
+    //Sirve archivos estáticos desde la carpeta "frontend" (por defecto index.html en "/")
     private static void manejarArchivosEstaticos(HttpExchange exchange) throws IOException {
         String rutaSolicitada = exchange.getRequestURI().getPath();
         if (rutaSolicitada.equals("/")) {
@@ -243,10 +261,12 @@ public class SeviHTTP {
                     .replace("\r", "\\r");
     }
 
+    //Lee el flujo de entrada completo de una petición HTTP como texto UTF-8
     private static String leerCuerpo(InputStream is) throws IOException {
         return new String(is.readAllBytes(), StandardCharsets.UTF_8);
     }
 
+    //Convierte un cuerpo en formato JSON simple o query/form ("a=1&b=2") en un mapa clave-valor
     private static Map<String, String> parsearDatos(String cuerpo) {
         Map<String, String> mapa = new HashMap<>();
         if (cuerpo == null || cuerpo.isBlank()) return mapa;
@@ -276,6 +296,7 @@ public class SeviHTTP {
         return mapa;
     }
 
+    //Envía el código de estado HTTP, el Content-Type y el cuerpo en bytes UTF-8
     private static void enviarRespuesta(HttpExchange exchange, int codigo, String respuesta, String contentType) throws IOException {
         byte[] bytes = respuesta.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", contentType);
@@ -285,6 +306,7 @@ public class SeviHTTP {
         }
     }
 
+    //Determina el tipo MIME según la extensión del archivo estático servido
     private static String obtenerMimeType(String nombreArchivo) {
         String lower = nombreArchivo.toLowerCase();
         if (lower.endsWith(".html")) return "text/html; charset=UTF-8";
@@ -296,6 +318,7 @@ public class SeviHTTP {
         return "application/octet-stream";
     }
 
+    //Convierte la lista de resúmenes de pedidos (ResumenPedido) a JSON para el historial
     private static String serializarListaPedidosJson(List<PedidoDAO.ResumenPedido> pedidos) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < pedidos.size(); i++) {
@@ -313,6 +336,7 @@ public class SeviHTTP {
         return sb.toString();
     }
 
+    //Genera y descarga un archivo CSV separado por punto y coma
     private static void exportarPedidosExcel(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -353,6 +377,7 @@ public class SeviHTTP {
         }
     }
 
+    //Recibe una imagen JPG/PNG, valida el tamaño, extensión y firma mágica, y la guarda en frontend/imagenes para que quede dentro del sistema y pueda aparecer en la interfaz
     private static void subirImagen(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -366,13 +391,14 @@ public class SeviHTTP {
             return;
         }
 
-        final long MAX_BYTES = 2L * 1024L * 1024L; // 2 MB
+        final long MAX_BYTES = 2L * 1024L * 1024L; // limite de 2 MB de imagenes
         String rawName = exchange.getRequestHeaders().getFirst("X-File-Name");
         if (rawName == null || rawName.isBlank()) {
             enviarRespuesta(exchange, 400, "{\"ok\":false,\"error\":\"Falta el nombre del archivo (X-File-Name)\"}", "application/json; charset=UTF-8");
             return;
         }
 
+        //Sanitiza el nombre del archivo para evitar rutas peligrosas o caracteres extraños
         String cleanName = java.nio.file.Paths.get(rawName).getFileName().toString()
                 .replaceAll("[^a-zA-Z0-9._-]", "_");
         String lowerName = cleanName.toLowerCase(java.util.Locale.ROOT);
@@ -384,6 +410,7 @@ public class SeviHTTP {
             return;
         }
 
+        //Lee los bytes verificando que no excedan los 2 MB
         byte[] datos;
         try (InputStream in = exchange.getRequestBody();
              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
@@ -406,6 +433,7 @@ public class SeviHTTP {
             return;
         }
 
+        //Verifica los primeros bytes ("magic bytes") para confirmar que realmente es JPG o PNG (interesante idea que me recomendo la IA)
         boolean firmaJpg = datos.length >= 3
                 && (datos[0] & 0xFF) == 0xFF
                 && (datos[1] & 0xFF) == 0xD8
@@ -434,6 +462,9 @@ public class SeviHTTP {
         enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
     }
 
+    //Gestión de sesión y cuentas en memoria
+
+    //Guarda el usuario y su rol ("admin" o "usuario") para cada sesión activa
     private static final class DatosSesion {
         final String usuario;
         final String rol;
@@ -444,12 +475,15 @@ public class SeviHTTP {
         }
     }
 
+    //Mapa concurrente en memoria con cuentas registradas (usuario en minúscula -> rol)
     private static final java.util.concurrent.ConcurrentHashMap<String, String> CUENTAS_REGISTRADAS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    //Mapa concurrente en memoria con sesiones activas (token UUID -> DatosSesion)
     private static final java.util.concurrent.ConcurrentHashMap<String, DatosSesion> SESIONES_ACTIVAS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    //Extrae el valor de la cookie VJCR_SESSION desde la cabecera Cookie de la petición
     private static String obtenerTokenSesion(HttpExchange exchange) {
         List<String> cookies = exchange.getRequestHeaders().get("Cookie");
         if (cookies == null) return null;
@@ -464,11 +498,13 @@ public class SeviHTTP {
         return null;
     }
 
+    //Obtiene los datos de la sesión actual si la cookie existe y sigue activa en memoria
     private static DatosSesion obtenerSesionActiva(HttpExchange exchange) {
         String token = obtenerTokenSesion(exchange);
         return (token != null) ? SESIONES_ACTIVAS.get(token) : null;
     }
 
+    //Extrae de forma sencilla un campo string ("campo": "valor") de un cuerpo JSON
     private static String extraerCampoJson(String body, String campo) {
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("\"" + campo + "\"\\s*:\\s*\"([^\"]+)\"")
@@ -476,6 +512,7 @@ public class SeviHTTP {
         return m.find() ? m.group(1).trim() : "";
     }
 
+    //Registra un usuario nuevo, crea su token de sesión y envía la cookie VJCR_SESSION
     private static void registrarUsuario(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -509,6 +546,7 @@ public class SeviHTTP {
         enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
     }
 
+    //Valida que el usuario exista, genera un nuevo token de sesión y asigna la cookie
     private static void iniciarSesion(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -541,6 +579,7 @@ public class SeviHTTP {
         enviarRespuesta(exchange, 200, json, "application/json; charset=UTF-8");
     }
 
+    //Devuelve si hay una sesión activa y qué usuario/rol está autenticado
     private static void consultarSesion(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
@@ -557,6 +596,7 @@ public class SeviHTTP {
         }
     }
 
+    //Elimina el token de sesión activo y expira la cookie VJCR_SESSION en el navegador
     private static void cerrarSesion(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
         if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {

@@ -81,4 +81,8 @@ SELECT * FROM detalle_pedido;
 
 DESCRIBE pedidos;
 SELECT * FROM clientes;
-SELECT * FROM detalle_pedido WHERE id_producto
+SELECT * FROM detalle_pedido WHERE id_producto;
+
+ALTER TABLE detalle_pedido MODIFY COLUMN id_producto INT NULL;
+
+ALTER TABLE detalle_pedido DROP FOREIGN KEY detalle_pedido_ibfk_2;

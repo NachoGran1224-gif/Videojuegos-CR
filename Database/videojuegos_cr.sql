@@ -81,3 +81,4 @@ SELECT * FROM detalle_pedido;
 
 DESCRIBE pedidos;
 SELECT * FROM clientes;
+SELECT * FROM detalle_pedido WHERE id_producto

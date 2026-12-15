@@ -1,11 +1,12 @@
+//Endpoints del backend en Java (SeviHTTP) para consultar/modificar productos y gestionar pedidos
 const API_URL = 'http://localhost:8080/api/productos';
 const API_PEDIDOS_URL = 'http://localhost:8080/api/pedidos';
 
-// Cargamos el carrito guardado en el navegador
+//Se carga el carrito guardado en el navegador
 let carrito = JSON.parse(localStorage.getItem('carrito_videojuegos')) || [];
 let productosCache = [];
 
-// Inicialización al cargar la página
+//Al cargar el DOM, inicializamos el contador del carrito, catálogo, carrito e historial
 document.addEventListener('DOMContentLoaded', () => {
     actualizarContador();
     cargarProductos();
@@ -13,17 +14,21 @@ document.addEventListener('DOMContentLoaded', () => {
     cargarHistorialPedidos();
 });
 
-// CARRITO (localStorage)
+//CARRITO (persistencia en localStorage)
+
+//Agrega una unidad del videojuego al carrito validando stock disponible y agotados
 function agregarAlCarrito(id, nombre, precio, stockDisponible) {
     const existente = carrito.find(item => item.id === id);
 
     if (existente) {
+        //Se evita superar el stock máximo disponible del producto
         if (existente.cantidad + 1 > stockDisponible) {
             alert(`No hay más stock disponible para "${nombre}" (Máximo: ${stockDisponible}).`);
             return;
         }
         existente.cantidad += 1;
     } else {
+        //Verificar que haya al menos una unidad disponible antes de añadirlo
         if (stockDisponible <= 0) {
             alert(`"${nombre}" está agotado.`);
             return;
@@ -31,12 +36,14 @@ function agregarAlCarrito(id, nombre, precio, stockDisponible) {
         carrito.push({ id, nombre, precio: Number(precio), cantidad: 1 });
     }
 
+    //Guarda el carrito en el navegador y actualiza contador y vista
     localStorage.setItem('carrito_videojuegos', JSON.stringify(carrito));
     actualizarContador();
     renderizarCarrito();
     alert(`"${nombre}" se ha agregado al carrito exitosamente.`);
 }
 
+//Calcula el total de unidades en el carrito y actualiza el indicador en el encabezado
 function actualizarContador() {
     const contador = document.getElementById('contador-carrito');
     if (contador) {
@@ -45,7 +52,9 @@ function actualizarContador() {
     }
 }
 
-// Consultar productos (GET)
+//CATÁLOGO Y ADMINISTRACIÓN DE PRODUCTOS (CRUD)
+
+//Consultar productos (GET)
 async function cargarProductos() {
     try {
         const respuesta = await fetch(API_URL);
@@ -53,12 +62,12 @@ async function cargarProductos() {
 
         productosCache = await respuesta.json();
 
-        // Si estamos en index.html
+        //Renderiza las tarjetas del catálogo si estamos en index.html
         if (document.getElementById('contenedor-productos')) {
             renderizarCatalogo(productosCache);
         }
 
-        // Si estamos en admin.html
+        //Renderiza la tabla de administración si estamos en admin.html
         if (document.getElementById('tabla-productos')) {
             renderizarTablaAdmin(productosCache);
         }
@@ -67,7 +76,7 @@ async function cargarProductos() {
     }
 }
 
-// Renderizado catalogo (index.html)
+//Dibuja las tarjetas de videojuegos en index.html con precio en colones y stock
 function renderizarCatalogo(lista) {
     const contenedor = document.getElementById('contenedor-productos');
     if (!contenedor) return;
@@ -80,11 +89,13 @@ function renderizarCatalogo(lista) {
     }
 
     lista.forEach(juego => {
+        //Formatea el precio al estándar de Costa Rica (₡ con dos decimales)
         const precioFormateado = Number(juego.precio).toLocaleString('es-CR', {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
         });
 
+        //Resuelve la ruta de la imagen (URL externa, ruta relativa o nombre dentro de imagenes/)
         const rutaImagen = juego.imagen.startsWith('http') || juego.imagen.startsWith('imagenes/')
             ? juego.imagen
             : `imagenes/${juego.imagen}`;
@@ -108,6 +119,7 @@ function renderizarCatalogo(lista) {
     });
 }
 
+//Se filtra el catálogo en memoria según la categoría seleccionada en index.html
 function filtrarPorCategoria() {
     const seleccion = document.getElementById('filtro-categoria').value;
     if (seleccion === 'todas') {
@@ -118,7 +130,7 @@ function filtrarPorCategoria() {
     }
 }
 
-// Panel de administración (admin.html)
+//S rellena la tabla de juegos actuales en admin.html con botones para editar o eliminar
 function renderizarTablaAdmin(lista) {
     const tabla = document.getElementById('tabla-productos');
     if (!tabla) return;
@@ -161,6 +173,7 @@ async function guardarProductoAdmin(event) {
         descripcion: document.getElementById('descripcion').value.trim()
     };
 
+    //Si hay un ID en el campo oculto, el envío corresponde a una edición (PUT)
     const esEdicion = id !== '';
     if (esEdicion) {
         datos.id = id;
@@ -190,6 +203,7 @@ async function guardarProductoAdmin(event) {
     }
 }
 
+//Se cargan los datos de un videojuego seleccionado en el formulario de edición de admin.html
 function cargarEnFormulario(id) {
     const juego = productosCache.find(j => j.id === id);
     if (!juego) return;
@@ -207,6 +221,7 @@ function cargarEnFormulario(id) {
     document.getElementById('btn-cancelar').style.display = 'inline-block';
 }
 
+//Se limpia el formulario y devuelve el panel de administración al modo "Agregar juego"
 function cancelarEdicion() {
     document.getElementById('form-producto').reset();
     document.getElementById('producto-id').value = '';
@@ -215,7 +230,7 @@ function cancelarEdicion() {
     document.getElementById('btn-cancelar').style.display = 'none';
 }
 
-// ELIMINAR (DELETE)
+// ELIMINAR POR ID O NOMBRE (DELETE)
 async function eliminarProducto(id, nombre) {
     if (!confirm(`¿Seguro que deseas eliminar "${nombre}" de la base de datos?`)) return;
 
@@ -238,6 +253,9 @@ async function eliminarProducto(id, nombre) {
     }
 }
 
+//RENDERIZADO DEL CARRITO Y CONFIRMACIÓN DE PEDIDOS
+
+//Se dibujan los ítems actuales del carrito, calcula subtotales/total y habilita/deshabilita confirmar
 function renderizarCarrito() {
     const contenedor = document.getElementById('items-carrito');
     const totalEl = document.getElementById('total-carrito');
@@ -272,6 +290,7 @@ function renderizarCarrito() {
     totalEl.textContent = `Total: ₡${totalFmt}`;
 }
 
+//Se elimina un elemento del carrito por su índice y actualiza localStorage y la vista
 function quitarDelCarrito(index) {
     carrito.splice(index, 1);
     localStorage.setItem('carrito_videojuegos', JSON.stringify(carrito));
@@ -279,12 +298,14 @@ function quitarDelCarrito(index) {
     renderizarCarrito();
 }
 
+//Valida stock actualizado, verifica sesión activa y envía el pedido por POST a /api/pedidos
 async function finalizarPedido() {
     if (carrito.length === 0) {
         alert('Tu carrito está vacío.');
         return;
     }
 
+    //Refresca el catálogo antes de confirmar para validar existencias y stock reales
      await cargarProductos();
 const errorValidacion = validarCarritoAntesDeConfirmar();
 if (errorValidacion) {
@@ -293,6 +314,7 @@ if (errorValidacion) {
     return;
     }
 
+    //Se consulta la sesión activa en el backend para asociar el pedido al usuario autenticado
     let usuarioSesion = null;
     try {
         const respSesion = await fetch('/api/sesion');
@@ -310,6 +332,7 @@ if (errorValidacion) {
     }
 
     const total = carrito.reduce((acc, item) => acc + Number(item.precio) * (item.cantidad || 1), 0);
+    //Se serializan los ítems en el formato "id:cantidad:precio|..." esperado por SeviHTTP
     const itemsFormateados = carrito
         .map(item => `${item.id}:${item.cantidad || 1}:${Number(item.precio)}`)
         .join('|');
@@ -348,6 +371,7 @@ if (errorValidacion) {
     }
 }
 
+//Se comprueba que cada producto del carrito exista en catálogo y tenga stock suficiente
 function validarCarritoAntesDeConfirmar() {
     for (const item of carrito) {
         const productoActual = productosCache.find(p => Number(p.id) === Number(item.id));
@@ -368,6 +392,9 @@ function validarCarritoAntesDeConfirmar() {
     return null;
 }
 
+//HISTORIAL DE PEDIDOS
+
+//Se consulta el historial de pedidos desde /api/pedidos (GET) y llama a renderizarHistorialPedidos
 async function cargarHistorialPedidos() {
     const contenedor = document.getElementById('historial-pedidos');
     if (!contenedor) return;
@@ -384,6 +411,7 @@ async function cargarHistorialPedidos() {
     }
 }
 
+//Se dibuja la lista de pedidos registrados con su ID, cliente, fecha/hora y total en colones
 function renderizarHistorialPedidos(pedidos) {
     const contenedor = document.getElementById('historial-pedidos');
     if (!contenedor) return;

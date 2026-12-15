@@ -8,6 +8,7 @@
 </head>
 <body>
 
+    <!-- Encabezado con enlaces entre el catálogo y la administración, más el contador del carrito -->
     <header>
         <h1>Videojuegos CR</h1>
         <nav>
@@ -17,6 +18,7 @@
         </nav>
     </header>
 
+    <!-- Formulario para agregar un videojuego nuevo o editar uno existente -->
     <main>
         <div class="barra-superior">
             <h2>Panel de Administración de Productos</h2>
@@ -25,6 +27,7 @@
         <section class="panel-formulario">
             <h3 id="titulo-formulario">Agregar juego</h3>
             <form id="form-producto" onsubmit="guardarProductoAdmin(event)">
+                <!-- Campo oculto que guarda el ID cuando se está editando un juego -->
                 <input type="hidden" id="producto-id" value="">
 
                 <div class="fila-form">
@@ -49,11 +52,13 @@
 
                 <div class="fila-form">
                     <button type="submit" id="btn-guardar">Guardar Videojuego</button>
+                    <!-- Botón visible solo en modo edición para volver a agregar un juego nuevo -->
                     <button type="button" id="btn-cancelar" onclick="cancelarEdicion()" style="display:none; background-color:#64748b;">Cancelar Edición</button>
                 </div>
             </form>
         </section>
 
+        <!-- Tabla donde app.js carga los videojuegos actuales con opciones de editar o eliminar -->
         <section class="panel-tabla">
             <h3>Juegos Actuales</h3>
             <table>
@@ -72,9 +77,10 @@
         </section>
     </main>
 
-
+    <!-- Lógica compartida para cargar productos, editar/eliminar y actualizar el carrito -->
     <script src="app.js"></script>
 
+    <!-- Sección para subir portadas de videojuegos (JPG/PNG hasta 2 MB) hacia /api/upload -->
     <section id="seccion-subir-imagen" style="margin-top: 2rem; padding: 1rem; border: 1px solid #ccc;">
     <h2>Subir portada de videojuego</h2>
     <p>Formatos permitidos: JPG, JPEG o PNG. Tamaño máximo: 2 MB.</p>
@@ -84,11 +90,13 @@
     </section>
 
     <script>
+    //Valida el archivo seleccionado en el cliente y lo envía en binario a /api/upload
     async function subirPortadaVideojuego() {
         const input = document.getElementById("input-imagen-portada");
         const estado = document.getElementById("estado-subida-imagen");
         const archivo = input.files && input.files[0];
 
+        //Verifica que se haya elegido un archivo
         if (!archivo) {
             estado.style.color = "#b91c1c";
             estado.textContent = "Selecciona una imagen antes de subir.";
@@ -99,12 +107,14 @@
         const nombreLower = archivo.name.toLowerCase();
         const tipoValido = nombreLower.endsWith(".jpg") || nombreLower.endsWith(".jpeg") || nombreLower.endsWith(".png");
 
+        //Valida extensión permitida antes de hacer la petición
         if (!tipoValido) {
             estado.style.color = "#b91c1c";
             estado.textContent = "Tipo de archivo no permitido. Solo se aceptan JPG, JPEG o PNG.";
             return;
         }
 
+        //Valida que el tamaño no supere 2 MB
         if (archivo.size > maxBytes) {
             estado.style.color = "#b91c1c";
             estado.textContent = "El archivo supera el tamaño máximo permitido de 2 MB.";
@@ -115,6 +125,7 @@
         estado.textContent = "Subiendo imagen...";
 
         try {
+            //Envía los bytes del archivo con su nombre codificado en la cabecera X-File-Name
             const resp = await fetch("/api/upload", {
                 method: "POST",
                 headers: {
@@ -131,6 +142,7 @@
                 return;
             }
 
+            //Muestra la ruta guardada y limpia el input de archivo
             estado.style.color = "#15803d";
             estado.textContent = `Imagen subida correctamente: ${data.ruta} (${(data.tamanoBytes / 1024).toFixed(1)} KB).`;
             input.value = "";
@@ -141,15 +153,17 @@
     }
     </script>
 
-
+    <!-- Pie de página institucional -->
     <footer>
         <p>&copy; 2026 Videojuegos CR - Luis Ignacio Granados Mena - Universidad Castro Carazo</p>
     </footer>
 
+    <!-- Control de acceso para que solo usuarios con rol "admin" permanezcan en admin.html, ya que a los usuarios con rol "usuario" no les está permitido acceder -->
     <script>
     let esAdminVerificado = false;
     let volviendoATienda = false;
-
+    
+    //Marca cuando el administrador navega de regreso a index.html para conservar su sesión
     document.addEventListener("click", (e) => {
         const enlace = e.target.closest("a");
         if (enlace && enlace.getAttribute("href") === "index.html") {
@@ -157,12 +171,14 @@
         }
     });
 
+    //Cierra sesión al salir de la vista si no se está volviendo a index.html
     window.addEventListener("pagehide", () => {
         if (esAdminVerificado && !volviendoATienda) {
             navigator.sendBeacon("/api/sesion/logout");
         }
     });
 
+    //Al cargar la página, verifica en /api/sesion que haya sesión activa con rol "admin"
     document.addEventListener("DOMContentLoaded", async () => {
         try {
             const resp = await fetch("/api/sesion");

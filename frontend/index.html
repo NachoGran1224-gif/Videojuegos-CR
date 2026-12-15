@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="estilos.css">
 </head>
 <body>
+    <!-- Encabezado con el nombre de la tienda, navegación y contador de compras en el carrito -->
     <header>
         <h1>Videojuegos CR</h1>
         <nav>
@@ -18,19 +19,23 @@
 
     <main>
 
+        <!-- Panel de acceso: alterna entre iniciar sesión, registrarse y ver la sesión activa -->
         <section id="panel-sesion" style="margin-bottom: 1.5rem; padding: 1rem; border: 1px solid #ccc;">
     <div id="acceso-tabs-box">
+        <!-- Pestañas para cambiar entre el formulario de login y el de registro -->
        <div style="display: flex; gap: 1rem; margin-bottom: 0.9rem;">
             <button type="button" id="tab-btn-login" onclick="cambiarPestanaAcceso('login')" style="padding: 0.45rem 0.9rem; font-weight: bold;">Iniciar Sesión</button>
             <button type="button" id="tab-btn-registro" onclick="cambiarPestanaAcceso('registro')" style="padding: 0.45rem 0.9rem;">Registrarse</button>
         </div>
 
+        <!-- Formulario para iniciar sesión con nombre de usuario -->
         <div id="form-login-box">
             <h2>Iniciar Sesión</h2>
             <input type="text" id="input-usuario-login" placeholder="Nombre de usuario" style="margin-right: 0.5rem;">
             <button type="button" onclick="iniciarSesionUsuario()">Entrar</button>
         </div>
 
+        <!-- Formulario para crear una cuenta nueva indicando usuario y rol -->
         <div id="form-registro-box" style="display: none;">
             <h2>Registrarse</h2>
             <input type="text" id="input-usuario-registro" placeholder="Nombre de usuario" style="margin-right: 0.5rem;">
@@ -42,15 +47,18 @@
         </div>
     </div>
 
+    <!-- Caja visible cuando hay sesión iniciada: muestra usuario/rol, acceso a admin y cerrar sesión -->
     <div id="info-sesion-box" style="display: none;">
         <p id="texto-sesion-activa" style="font-weight: bold; margin-bottom: 0.5rem;"></p>
         <a id="link-admin-nav" href="admin.html" style="display: none; margin-right: 1rem; font-weight: bold;">Ir al Panel Admin</a>
         <button type="button" onclick="cerrarSesionManual()">Cerrar Sesión</button>
     </div>
 
+    <!-- Mensajes de validación o retroalimentación de sesión -->
     <p id="mensaje-sesion" style="margin-top: 0.5rem; font-weight: bold;"></p>
         </section>
 
+        <!-- Barra superior del catálogo con selector de categoría -->
         <div class="barra-superior">
             <h2>Catálogo de Videojuegos</h2>
             <select id="filtro-categoria" onchange="filtrarPorCategoria()">
@@ -63,38 +71,44 @@
             </select>
         </div>
 
+        <!-- Contenedor donde app.js inyecta las tarjetas de videojuegos -->
         <div class="grid-productos" id="contenedor-productos"></div>
 
+        <!-- Sección del carrito de compras y confirmación del pedido -->
         <section id="seccion-carrito" style="margin-top: 2rem; padding: 1rem; border: 1px solid #444; border-radius: 8px;">
-    <h2>Tu Carrito</h2>
-    <div id="items-carrito"></div>
-    <p id="total-carrito" style="font-weight: bold; margin-top: 0.75rem;">Total: ₡0.00</p>
-    <button id="btn-finalizar-pedido" type="button" onclick="finalizarPedido()">Confirmar pedido</button>
-
+            <h2>Tu Carrito</h2>
+            <div id="items-carrito"></div>
+            <p id="total-carrito" style="font-weight: bold; margin-top: 0.75rem;">Total: ₡0.00</p>
+            <button id="btn-finalizar-pedido" type="button" onclick="finalizarPedido()">Confirmar pedido</button>
         </section>
 
+        <!-- Sección del historial de pedidos y exportación a CSV/Excel -->
         <section id="seccion-historial" style="margin-top: 2rem; padding: 1rem; border: 1px solid #444; border-radius: 8px;">
-    <h2>Historial de Pedidos</h2>
-
-    <button type="button" onclick="window.location.href='/api/pedidos/exportar'" style="margin-bottom: 1rem;">
-    Exportar reporte a Excel
-    </button>
+            <h2>Historial de Pedidos</h2>
+            <!-- Dispara la descarga directa del reporte CSV desde el backend Java -->
+        <button type="button" onclick="window.location.href='/api/pedidos/exportar'" style="margin-bottom: 1rem;">
+            Exportar reporte a Excel
+        </button>
 
     <div id="historial-pedidos"></div>
 </section>
 
     </main>
 
+    <!-- Pie de página institucional -->
     <footer>
         <p>&copy; 2026 Videojuegos CR - Luis Ignacio Granados Mena - Universidad Castro Carazo</p>
     </footer>
 
+    <!-- Lógica principal del catálogo, carrito e historial -->
     <script src="app.js"></script>
 
+    <!-- Lógica de interfaz para login/registro, control por rol y estado de sesión -->
     <script>
         let sesionActual = { activa: false, usuario: null, rol: null };
         let navegandoInternamente = false;
 
+        //Alterna la vista visible entre las pestañas "Iniciar Sesión" y "Registrarse"
         function cambiarPestanaAcceso(pestana) {
             const loginBox = document.getElementById("form-login-box");
             const registroBox = document.getElementById("form-registro-box");
@@ -116,8 +130,8 @@
             if (msg) msg.textContent = "";
         }
 
+        //Bloquea clics en botones de agregar al carrito si no hay sesión o no es 'usuario'
         function bloquearCarritoSinSesion() {
-            // Bloquea clics en botones de agregar al carrito si no hay sesión o no es 'usuario'
             document.addEventListener("click", (e) => {
                 const btn = e.target.closest("button");
                 if (!btn) return;
@@ -136,6 +150,7 @@
             }, true);
         }
 
+        //Muestra u oculta catálogo, carrito, historial y enlace de admin según estado y rol
         function aplicarVisibilidadPorRol(sesion) {
             sesionActual = sesion;
             const tabsBox = document.getElementById("acceso-tabs-box");
@@ -148,6 +163,7 @@
             const bloqueFiltros = contenedorProductos ? contenedorProductos.previousElementSibling : null;
             const seccionHistorial = document.getElementById("seccion-historial");
 
+            //Si la sesión no esta activa, ocultamos catálogo, carrito e historial y mostramos la interfaz de iniciar seción o registrarse
             if (!sesion.activa) {
                 tabsBox.style.display = "block";
                 infoSesion.style.display = "none";
@@ -159,6 +175,7 @@
                 return;
             }
 
+            //Con sesión activa se muestran datos del usuario y ponemos los datos que son necesarios ver según el rol del usuario
             tabsBox.style.display = "none";
             infoSesion.style.display = "block";
             const etiquetaRol = sesion.rol === "admin" ? "Administrador" : "Usuario";
@@ -173,6 +190,7 @@
             if (seccionCarrito) seccionCarrito.style.display = esAdmin ? "none" : "block";
         }
 
+        //Envía el registro de una cuenta nueva a /api/sesion/registro y actualiza la vista del usuario
         async function registrarNuevoUsuario() {
             const usuario = document.getElementById("input-usuario-registro").value.trim();
             const rol = document.getElementById("select-rol-registro").value;
@@ -206,6 +224,7 @@
             }
         }
 
+        //Envía las credenciales de acceso a /api/sesion/login y aplica la sesión activa
         async function iniciarSesionUsuario() {
             const usuario = document.getElementById("input-usuario-login").value.trim();
             const msg = document.getElementById("mensaje-sesion");
@@ -237,6 +256,7 @@
             }
         }
 
+        //Cierra la sesión en el backend (/api/sesion/logout) y regresa a la vista de iniciar sesión o registrarse
         async function cerrarSesionManual() {
             try {
                 await fetch("/api/sesion/logout", { method: "POST", keepalive: true });
@@ -248,6 +268,7 @@
             msg.textContent = "Sesión cerrada correctamente.";
         }
 
+        //Marca cuando el usuario navega hacia admin.html para no cerrar la sesión al salir de la página
         document.addEventListener("click", (e) => {
             const enlace = e.target.closest("a");
             if (enlace && enlace.getAttribute("href") === "admin.html") {
@@ -255,6 +276,7 @@
             }
         });
 
+        //Cierra la sesión al abandonar/cerrar la pestaña si no es navegación interna a admin.html
         window.addEventListener("pagehide", () => {
             if (sesionActual.activa && !navegandoInternamente) {
                 navigator.sendBeacon("/api/sesion/logout");
@@ -263,6 +285,7 @@
 
         bloquearCarritoSinSesion();
 
+        //Al cargar el DOM, consulta al servidor si ya existe una sesión activa
         document.addEventListener("DOMContentLoaded", async () => {
             try {
                 const resp = await fetch("/api/sesion");
